@@ -17,6 +17,8 @@ For each plug, it creates cost and energy sensors with daily and billing-period 
 - Optional instantaneous cost sensor in €/h, disabled by default.
 - Totals persist across Home Assistant restarts, with periodic saves (at most once per minute) and on shutdown.
 - Compatible with long-term statistics and the Energy Dashboard.
+- Reset all metrics for a plug from Options, with confirmation, or via the `pvpc_plug_cost.reset_metrics` service.
+- Automatic cleanup of totals and long-term statistics when the integration is removed.
 
 ## Requirements
 
@@ -97,6 +99,85 @@ Each sensor includes diagnostic attributes: power entity, price entity, current 
 ## Energy Dashboard
 
 The recommended sensors for the Dashboard are `energy_total` and `cost_total`, because they are monotonic totals and do not reset. The energy and cost sensors for the current hour, last hour, current calendar month, previous calendar month, day, billing period and year are informational and do not generate long-term statistics.
+
+## Resetting metrics
+
+Each plug accumulates data since it was installed. If you change the plug's role (for example, from washing machine to dryer) and want to start from scratch, you can clear all its counters and statistics.
+
+### From the UI
+
+1. Go to **Settings → Devices & services → Integrations**.
+2. Find **PVPC Plug Cost** and select the plug entry.
+3. Click **Configure**.
+4. Choose **Reset metrics**.
+5. Check the confirmation box and click **Submit**.
+
+The reset sets to zero the current hour, last complete hour, day, billing period, current calendar month, previous calendar month, year and lifetime totals. It also clears the long-term statistics used by the Energy Dashboard for that plug's entities. **This action cannot be undone.**
+
+### From a script or automation
+
+The `pvpc_plug_cost.reset_metrics` service resets one or more plugs. Target any of the plug's sensors.
+
+```yaml
+action: pvpc_plug_cost.reset_metrics
+target:
+  entity_id: sensor.washing_machine_cost_total
+```
+
+You can also use `device_id` or `area_id` to target the plug:
+
+```yaml
+action: pvpc_plug_cost.reset_metrics
+target:
+  device_id: 0123456789abcdef0123456789abcdef
+```
+
+Multiple plugs:
+
+```yaml
+action: pvpc_plug_cost.reset_metrics
+target:
+  entity_id:
+    - sensor.washing_machine_cost_total
+    - sensor.dryer_cost_total
+```
+
+The service does not show a confirmation. If you use it from a dashboard, add a confirmation to the action:
+
+```yaml
+type: button
+name: Reset washing machine metrics
+icon: mdi:restart
+tap_action:
+  action: perform-action
+  perform_action: pvpc_plug_cost.reset_metrics
+  target:
+    entity_id: sensor.washing_machine_cost_total
+  confirmation:
+    text: Delete all washing machine metrics?
+```
+
+You can also get the list of reset entries:
+
+```yaml
+action: pvpc_plug_cost.reset_metrics
+target:
+  entity_id: sensor.washing_machine_cost_total
+response_variable: result
+```
+
+```jinja
+{{ result.reset }}
+```
+
+### When removing the integration
+
+When you remove a **PVPC Plug Cost** entry, Home Assistant asks for confirmation and the integration deletes:
+
+- The persisted totals.
+- The long-term statistics of all entities in that entry.
+
+Long-term statistics are removed; state history follows the Home Assistant retention policy.
 
 ## Calculation
 

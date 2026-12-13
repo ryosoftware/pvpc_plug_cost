@@ -12,19 +12,23 @@ import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_NAME, EVENT_HOMEASSISTANT_STOP
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.pvpc_plug_cost.cleanup import async_clear_entry_statistics
 from custom_components.pvpc_plug_cost.config_flow import _user_schema
 from custom_components.pvpc_plug_cost.const import (
     CONF_BILLING_DAY,
+    CONF_CONFIRM_RESET,
     CONF_POWER_ENTITY,
     CONF_PRICE_ENTITY,
     CONF_SCAN_INTERVAL,
     DEFAULT_PRICE_ENTITY,
     DOMAIN,
+    SERVICE_RESET_METRICS,
 )
 
 
@@ -989,6 +993,11 @@ async def test_options_flow_reloads_entry(hass) -> None:
     entry = await _setup_entry(hass)
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.MENU
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "config"}
+    )
     assert result["type"] is FlowResultType.FORM
 
     result = await hass.config_entries.options.async_configure(
@@ -1014,6 +1023,11 @@ async def test_options_flow_rejects_duplicates_and_updates_unique_id(hass) -> No
     await _setup_entry(hass, "sensor.plug_two_power", "Plug two")
 
     result = await hass.config_entries.options.async_init(entry_one.entry_id)
+    assert result["type"] is FlowResultType.MENU
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "config"}
+    )
     assert result["type"] is FlowResultType.FORM
 
     result = await hass.config_entries.options.async_configure(
@@ -1050,8 +1064,220 @@ async def test_options_flow_rejects_duplicates_and_updates_unique_id(hass) -> No
     assert entry_one.state is ConfigEntryState.LOADED
 
 
+async def test_options_flow_reset_requires_confirmation(hass, monkeypatch) -> None:
+    entry = await _setup_entry(hass)
+    manager = entry.runtime_data
+    manager._total_energy = Decimal("5")
+    manager._total_cost = Decimal("1")
+    manager._day_energy = Decimal("2")
+    manager._day_cost = Decimal("0.4")
+
+    cleared: list[str] = []
+    monkeypatch.setattr(
+        "custom_components.pvpc_plug_cost.config_flow.async_clear_entry_statistics",
+        lambda _hass, entry_id: cleared.append(entry_id),
+    )
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.MENU
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "reset"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "reset"
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_CONFIRM_RESET: False}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "confirmation_required"}
+    assert manager.total_energy == Decimal("5")
+    assert manager.total_cost == Decimal("1")
+    assert cleared == []
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_CONFIRM_RESET: True}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reset_done"
+    await hass.async_block_till_done()
+
+    assert manager.total_energy == Decimal("0")
+    assert manager.total_cost == Decimal("0")
+    assert manager.day_energy == Decimal("0")
+    assert manager.day_cost == Decimal("0")
+    assert manager.hour_energy == Decimal("0")
+    assert manager.hour_cost == Decimal("0")
+    assert manager.last_hour_start is None
+    assert manager.last_hour_energy == Decimal("0")
+    assert manager.last_month_start is None
+    assert manager.last_month_energy == Decimal("0")
+    assert manager.year_energy == Decimal("0")
+    assert cleared == [entry.entry_id]
+
+    stored = await manager._store.async_load()
+    assert stored is not None
+    assert Decimal(stored["total_energy"]) == Decimal("0")
+    assert Decimal(stored["total_cost"]) == Decimal("0")
+    assert stored["last_hour_start"] is None
+    assert stored["last_month_start"] is None
+
+
 async def test_ha_event_loop_is_not_blocked(hass) -> None:
     await _setup_entry(hass)
     started = time.monotonic()
     await hass.async_block_till_done()
     assert time.monotonic() - started < 5
+
+
+async def test_reset_starts_accounting_from_reset_instant(hass) -> None:
+    entry = await _setup_entry(hass)
+    manager = entry.runtime_data
+
+    manager._last_sample = dt_util.utcnow() - timedelta(hours=2)
+    manager._last_power_kw = Decimal("1")
+    manager._last_price = Decimal("0.10")
+    manager._total_energy = Decimal("10")
+    manager._total_cost = Decimal("2")
+    manager._day_energy = Decimal("10")
+    manager._day_cost = Decimal("2")
+
+    await manager.async_reset()
+
+    assert manager.total_energy == Decimal("0")
+    assert manager.total_cost == Decimal("0")
+    assert manager.day_energy == Decimal("0")
+    assert manager.day_cost == Decimal("0")
+    assert manager.hour_energy == Decimal("0")
+    assert manager.last_hour_start is None
+    assert manager.last_month_start is None
+
+    reset_instant = manager._last_sample
+    assert reset_instant is not None
+
+    manager._max_gap = timedelta(hours=1)
+    manager._async_sample(reset_instant + timedelta(minutes=10))
+    await hass.async_block_till_done()
+
+    assert float(manager.total_energy) == pytest.approx(1 / 6)
+    assert float(manager.total_cost) == pytest.approx(1 / 60)
+
+
+async def test_reset_metrics_service_resets_target_entity(hass, monkeypatch) -> None:
+    entry = await _setup_entry(hass)
+    manager = entry.runtime_data
+    manager._total_energy = Decimal("5")
+    manager._total_cost = Decimal("1")
+    manager._day_energy = Decimal("3")
+    manager._day_cost = Decimal("0.6")
+
+    cleared: list[str] = []
+    monkeypatch.setattr(
+        "custom_components.pvpc_plug_cost.async_clear_entry_statistics",
+        lambda _hass, entry_id: cleared.append(entry_id),
+    )
+
+    response = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_RESET_METRICS,
+        {"entity_id": "sensor.plug_cost_total"},
+        blocking=True,
+        return_response=True,
+    )
+
+    assert response == {"reset": [entry.entry_id]}
+    assert manager.total_energy == Decimal("0")
+    assert manager.total_cost == Decimal("0")
+    assert manager.day_energy == Decimal("0")
+    assert manager.day_cost == Decimal("0")
+    assert cleared == [entry.entry_id]
+
+
+async def test_reset_metrics_service_accepts_device_target(hass, monkeypatch) -> None:
+    entry = await _setup_entry(hass)
+    manager = entry.runtime_data
+    manager._total_energy = Decimal("5")
+
+    entity = er.async_get(hass).async_get("sensor.plug_cost_total")
+    assert entity is not None
+    assert entity.device_id is not None
+
+    cleared: list[str] = []
+    monkeypatch.setattr(
+        "custom_components.pvpc_plug_cost.async_clear_entry_statistics",
+        lambda _hass, entry_id: cleared.append(entry_id),
+    )
+
+    response = await hass.services.async_call(
+        DOMAIN,
+        SERVICE_RESET_METRICS,
+        {"device_id": entity.device_id},
+        blocking=True,
+        return_response=True,
+    )
+
+    assert response == {"reset": [entry.entry_id]}
+    assert manager.total_energy == Decimal("0")
+    assert cleared == [entry.entry_id]
+
+
+async def test_reset_metrics_service_requires_matching_entries(hass) -> None:
+    await _setup_entry(hass)
+
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN,
+            SERVICE_RESET_METRICS,
+            {"entity_id": "sensor.other_cost_total"},
+            blocking=True,
+        )
+
+
+async def test_remove_entry_clears_store_and_statistics(hass, monkeypatch) -> None:
+    entry = await _setup_entry(hass)
+    manager = entry.runtime_data
+    await manager._store.async_save({"total_energy": "5"})
+
+    cleared: list[str] = []
+    monkeypatch.setattr(
+        "custom_components.pvpc_plug_cost.async_clear_entry_statistics",
+        lambda _hass, entry_id: cleared.append(entry_id),
+    )
+
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert cleared == [entry.entry_id]
+    assert await manager._store.async_load() is None
+
+
+async def test_clear_entry_statistics_uses_recorder(hass, monkeypatch) -> None:
+    entry = await _setup_entry(hass)
+    registry = er.async_get(hass)
+    entity_ids = {
+        entity.entity_id
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
+    }
+    assert entity_ids
+
+    class FakeRecorder:
+        def __init__(self) -> None:
+            self.cleared: list[str] = []
+
+        def async_clear_statistics(self, statistic_ids: list[str]) -> None:
+            self.cleared.extend(statistic_ids)
+
+    recorder = FakeRecorder()
+    monkeypatch.setattr(
+        "custom_components.pvpc_plug_cost.cleanup.get_instance",
+        lambda _hass: recorder,
+    )
+    hass.config.components.add("recorder")
+    try:
+        async_clear_entry_statistics(hass, entry.entry_id)
+    finally:
+        hass.config.components.remove("recorder")
+
+    assert set(recorder.cleared) == entity_ids
+

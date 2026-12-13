@@ -12,12 +12,15 @@ from homeassistant.const import (
 
 DOMAIN: Final = "pvpc_plug_cost"
 NAME: Final = "PVPC Plug Cost"
-VERSION: Final = "1.1.0"
+VERSION: Final = "1.2.0"
 
 CONF_POWER_ENTITY: Final = "power_entity"
 CONF_PRICE_ENTITY: Final = "price_entity"
 CONF_BILLING_DAY: Final = "billing_day"
 CONF_SCAN_INTERVAL: Final = "scan_interval"
+CONF_CONFIRM_RESET: Final = "confirm_reset"
+
+SERVICE_RESET_METRICS: Final = "reset_metrics"
 
 DEFAULT_PRICE_ENTITY: Final = "sensor.esios_pvpc"
 DEFAULT_BILLING_DAY: Final = 1

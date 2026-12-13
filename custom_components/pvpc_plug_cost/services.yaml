@@ -1,0 +1,5 @@
+reset_metrics:
+  target:
+    entity:
+      integration: pvpc_plug_cost
+      domain: sensor

@@ -29,6 +29,13 @@
     "step": {
       "init": {
         "title": "Opciones de PVPC Plug Cost",
+        "menu_options": {
+          "config": "Configuración",
+          "reset": "Reiniciar métricas"
+        }
+      },
+      "config": {
+        "title": "Opciones de PVPC Plug Cost",
         "description": "Cambia las entidades de origen, el día de facturación o el intervalo de muestreo. Cambiar el día de facturación reinicia los acumulados del periodo de facturación actual.",
         "data": {
           "power_entity": "Sensor de potencia",
@@ -39,13 +46,25 @@
         "data_description": {
           "price_entity": "Precio obtenido del sensor de la integración oficial PVPC Hourly Pricing (`sensor.esios_pvpc`) o de un `input_number` con tarifa fija en €/kWh o EUR/kWh."
         }
+      },
+      "reset": {
+        "title": "Reiniciar métricas",
+        "description": "Se pondrán a cero todos los contadores y se borrarán permanentemente las estadísticas de largo plazo de las entidades de este enchufe. Esta acción no se puede deshacer.",
+        "data": {
+          "confirm_reset": "Entiendo que quiero borrar todas las métricas de este enchufe"
+        }
       }
     },
     "error": {
       "entity_not_found": "La entidad seleccionada no existe.",
       "invalid_power_unit": "El sensor de potencia debe usar W o kW.",
       "invalid_price_unit": "La entidad de precio debe usar €/kWh o EUR/kWh.",
-      "already_configured": "Esta combinación de sensor de potencia y precio ya está configurada."
+      "already_configured": "Esta combinación de sensor de potencia y precio ya está configurada.",
+      "confirmation_required": "Debes marcar la casilla de confirmación para reiniciar las métricas."
+    },
+    "abort": {
+      "reset_done": "Se han reiniciado todas las métricas.",
+      "not_loaded": "La entrada de la integración no está cargada."
     }
   },
   "entity": {
@@ -101,6 +120,12 @@
       "cost_rate": {
         "name": "Coste instantáneo por hora"
       }
+    }
+  },
+  "services": {
+    "reset_metrics": {
+      "name": "Reiniciar métricas",
+      "description": "Reinicia todos los contadores de coste y energía de las entradas de PVPC Plug Cost seleccionadas y borra sus estadísticas de largo plazo."
     }
   }
 }

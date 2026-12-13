@@ -29,6 +29,13 @@
     "step": {
       "init": {
         "title": "PVPC Plug Cost options",
+        "menu_options": {
+          "config": "Configuration",
+          "reset": "Reset metrics"
+        }
+      },
+      "config": {
+        "title": "PVPC Plug Cost options",
         "description": "Change the source entities, billing day or sampling interval. Changing the billing day resets the current billing-period totals.",
         "data": {
           "power_entity": "Power sensor",
@@ -39,13 +46,25 @@
         "data_description": {
           "price_entity": "Price obtained from the official PVPC Hourly Pricing integration sensor (`sensor.esios_pvpc`) or from an `input_number` with a fixed tariff in €/kWh or EUR/kWh."
         }
+      },
+      "reset": {
+        "title": "Reset metrics",
+        "description": "This will set all counters to zero and permanently delete the long-term statistics of this plug's entities. This action cannot be undone.",
+        "data": {
+          "confirm_reset": "I understand and want to delete all metrics for this plug"
+        }
       }
     },
     "error": {
       "entity_not_found": "The selected entity does not exist.",
       "invalid_power_unit": "The power sensor must use W or kW.",
       "invalid_price_unit": "The price entity must use €/kWh or EUR/kWh.",
-      "already_configured": "This power and price sensor combination is already configured."
+      "already_configured": "This power and price sensor combination is already configured.",
+      "confirmation_required": "You must check the confirmation box to reset the metrics."
+    },
+    "abort": {
+      "reset_done": "All metrics have been reset.",
+      "not_loaded": "The integration entry is not loaded."
     }
   },
   "entity": {
@@ -101,6 +120,12 @@
       "cost_rate": {
         "name": "Instantaneous cost rate"
       }
+    }
+  },
+  "services": {
+    "reset_metrics": {
+      "name": "Reset metrics",
+      "description": "Resets all accumulated cost and energy metrics of the targeted PVPC Plug Cost entries and clears their long-term statistics."
     }
   }
 }

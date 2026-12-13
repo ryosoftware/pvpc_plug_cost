@@ -13,8 +13,10 @@ from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT, CONF_NAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
 
+from .cleanup import async_clear_entry_statistics
 from .const import (
     CONF_BILLING_DAY,
+    CONF_CONFIRM_RESET,
     CONF_POWER_ENTITY,
     CONF_PRICE_ENTITY,
     CONF_SCAN_INTERVAL,
@@ -178,6 +180,14 @@ def _entry_data(values: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _reset_schema() -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(CONF_CONFIRM_RESET, default=False): selector.BooleanSelector(),
+        }
+    )
+
+
 class PVPCCostConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle the initial configuration."""
 
@@ -222,6 +232,14 @@ class PVPCCostOptionsFlow(OptionsFlowWithReload):
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        return self.async_show_menu(
+            step_id="init",
+            menu_options=["config", "reset"],
+        )
+
+    async def async_step_config(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         current = {**self.config_entry.data, **self.config_entry.options}
 
@@ -250,7 +268,29 @@ class PVPCCostOptionsFlow(OptionsFlowWithReload):
                     )
 
         return self.async_show_form(
-            step_id="init",
+            step_id="config",
             data_schema=_options_schema(user_input or current),
+            errors=errors,
+        )
+
+    async def async_step_reset(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            if not user_input.get(CONF_CONFIRM_RESET):
+                errors["base"] = "confirmation_required"
+            else:
+                manager = getattr(self.config_entry, "runtime_data", None)
+                if manager is None:
+                    return self.async_abort(reason="not_loaded")
+                await manager.async_reset()
+                async_clear_entry_statistics(self.hass, self.config_entry.entry_id)
+                return self.async_abort(reason="reset_done")
+
+        return self.async_show_form(
+            step_id="reset",
+            data_schema=_reset_schema(),
             errors=errors,
         )

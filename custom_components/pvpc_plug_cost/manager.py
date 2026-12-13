@@ -395,6 +395,42 @@ class PVPCCostManager:
         async with self._save_lock:
             await self._store.async_save(self._serialize())
 
+    async def async_reset(self) -> None:
+        """Set every accumulated total to zero and restart accounting from now."""
+
+        now = dt_util.utcnow()
+        local_now = dt_util.as_local(now)
+
+        self._hour_start = start_of_hour(local_now)
+        self._hour_energy = ZERO
+        self._hour_cost = ZERO
+        self._last_hour_start = None
+        self._last_hour_energy = ZERO
+        self._last_hour_cost = ZERO
+        self._day_start = start_of_day(local_now)
+        self._day_energy = ZERO
+        self._day_cost = ZERO
+        self._month_start = billing_period_start(local_now, self.billing_day)
+        self._month_energy = ZERO
+        self._month_cost = ZERO
+        self._calendar_month_start = start_of_month(local_now)
+        self._calendar_month_energy = ZERO
+        self._calendar_month_cost = ZERO
+        self._last_month_start = None
+        self._last_month_energy = ZERO
+        self._last_month_cost = ZERO
+        self._year_start = start_of_year(local_now)
+        self._year_energy = ZERO
+        self._year_cost = ZERO
+        self._total_energy = ZERO
+        self._total_cost = ZERO
+
+        self._last_sample = now
+        self._last_save = now
+        async with self._save_lock:
+            await self._store.async_save(self._serialize())
+        self._notify()
+
     @callback
     def _handle_source_event(self, _event: Any) -> None:
         self._async_sample()

@@ -17,6 +17,8 @@ Crea, para cada enchufe, sensores de coste y energía con acumulado diario y por
 - Sensor opcional de coste instantáneo en €/h, deshabilitado por defecto.
 - Persistencia de los acumulados tras reinicios de Home Assistant, con guardado periódico (cada minuto como máximo) y al apagar.
 - Compatible con estadísticas de largo plazo y con el Dashboard de Energía.
+- Reinicio de todas las métricas de un enchufe desde Opciones, con confirmación, o mediante el servicio `pvpc_plug_cost.reset_metrics`.
+- Borrado automático de los acumulados y de las estadísticas de largo plazo al eliminar la integración.
 
 ## Requisitos
 
@@ -97,6 +99,85 @@ Cada sensor incluye atributos de diagnóstico: entidad de potencia, entidad de p
 ## Dashboard de Energía
 
 Los sensores recomendados para el Dashboard son `energy_total` y `cost_total`, porque son acumulados monotónicos y no se reinician. Los sensores de energía y coste por hora, última hora, mes natural actual, mes natural anterior, día, periodo de facturación y año son informativos y no generan estadísticas de largo plazo.
+
+## Reiniciar métricas
+
+Cada enchufe acumula datos desde su instalación. Si cambias la función del enchufe (por ejemplo, de lavadora a secadora) y quieres empezar de cero, puedes borrar todos sus contadores y estadísticas.
+
+### Desde la interfaz
+
+1. Ve a **Ajustes → Dispositivos y servicios → Integraciones**.
+2. Localiza **PVPC Plug Cost** y selecciona la entrada del enchufe.
+3. Pulsa **Configurar**.
+4. Elige **Reiniciar métricas**.
+5. Marca la casilla de confirmación y pulsa **Enviar**.
+
+El reinicio pone a cero la hora actual, la última hora completa, el día, el periodo de facturación, el mes natural actual, el mes natural anterior, el año y los totales de por vida. También borra las estadísticas de largo plazo del Dashboard de Energía de las entidades de ese enchufe. **La acción no se puede deshacer.**
+
+### Desde un script o automatización
+
+El servicio `pvpc_plug_cost.reset_metrics` permite reiniciar uno o varios enchufes. El destino puede ser cualquiera de los sensores de ese enchufe.
+
+```yaml
+action: pvpc_plug_cost.reset_metrics
+target:
+  entity_id: sensor.lavadora_cost_total
+```
+
+También se puede usar `device_id` o `area_id` para apuntar al enchufe:
+
+```yaml
+action: pvpc_plug_cost.reset_metrics
+target:
+  device_id: 0123456789abcdef0123456789abcdef
+```
+
+Varios enchufes:
+
+```yaml
+action: pvpc_plug_cost.reset_metrics
+target:
+  entity_id:
+    - sensor.lavadora_cost_total
+    - sensor.secadora_cost_total
+```
+
+El servicio no muestra confirmación. Si lo vas a usar desde un dashboard, añade una confirmación a la acción:
+
+```yaml
+type: button
+name: Reiniciar métricas de la lavadora
+icon: mdi:restart
+tap_action:
+  action: perform-action
+  perform_action: pvpc_plug_cost.reset_metrics
+  target:
+    entity_id: sensor.lavadora_cost_total
+  confirmation:
+    text: ¿Borrar todas las métricas de la lavadora?
+```
+
+También puedes obtener la lista de entradas reiniciadas:
+
+```yaml
+action: pvpc_plug_cost.reset_metrics
+target:
+  entity_id: sensor.lavadora_cost_total
+response_variable: resultado
+```
+
+```jinja
+{{ resultado.reset }}
+```
+
+### Al eliminar la integración
+
+Al eliminar una entrada de **PVPC Plug Cost**, Home Assistant pide confirmación y la integración borra:
+
+- Los acumulados persistidos.
+- Las estadísticas de largo plazo de todas las entidades de esa entrada.
+
+Las estadísticas de largo plazo se borran; el historial de estados sigue la política de retención de Home Assistant.
 
 ## Cálculo
 

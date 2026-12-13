@@ -17,14 +17,16 @@ Home Assistant custom integration `pvpc_plug_cost` for HACS. It calculates the v
 
 ```text
 custom_components/pvpc_plug_cost/
-├── __init__.py          # setup, unload, removal, Store cleanup
+├── __init__.py          # setup, services, unload, removal
 ├── brand/               # icon.png, icon@2x.png
 ├── calculator.py        # pure math, no Home Assistant imports
+├── cleanup.py           # long-term statistics cleanup
 ├── config_flow.py       # user and options flows
 ├── const.py             # constants, units, defaults
 ├── manager.py           # sampling engine and persistence
 ├── manifest.json
 ├── sensor.py            # cost and energy entities
+├── services.yaml        # reset_metrics service definition
 ├── strings.json
 └── translations/        # en.json, es.json
 .github/workflows/
@@ -68,6 +70,7 @@ One `PVPCCostManager` instance per config entry.
 - Does not count time while Home Assistant is down.
 - Stops accumulating when power or price is unavailable and resumes without counting the gap.
 - `MAX_GAP` is at least 10 minutes or three times the configured scan interval.
+- `async_reset()` sets every counter to zero, resets `last_hour_*` and `last_month_*` to their empty state, restarts the period starts at the current boundaries, sets `_last_sample` to the reset instant so pre-reset time is not counted, persists immediately and notifies the entities. It keeps the last power, price and availability so `cost_rate` stays valid.
 
 ### `sensor.py`
 
@@ -112,13 +115,24 @@ Period sensors are informational: they have no `state_class` or `last_reset`, so
 - Default price entity is `sensor.esios_pvpc`, the entity created by the official PVPC Hourly Pricing integration.
 - HA 2026.2.3 does not support `unit_of_measurement` filters inside `EntitySelectorConfig(filter=...)`; do not reintroduce that filter unless compatibility is checked.
 - `unique_id` is `<power_entity>_<price_entity>`, allowing multiple plugs while preventing duplicate entries for the same pair.
-- The options flow validates duplicates and updates the entry `unique_id` when the source entities change. Changing the billing day resets the current billing-period totals and this is documented in the form.
+- The options flow is a menu with `config` and `reset` steps.
+- The `config` step validates duplicates and updates the entry `unique_id` when the source entities change. Changing the billing day resets the current billing-period totals and this is documented in the form.
+- The `reset` step requires the `confirm_reset` checkbox, calls `manager.async_reset()`, clears the entry long-term statistics and aborts with `reset_done`.
 - Options use `OptionsFlowWithReload`.
+
+### `cleanup.py`
+
+- `async_entry_entity_ids()` returns the entity IDs registered for a config entry.
+- `async_clear_entry_statistics()` clears the recorder long-term statistics of those entities.
+- It is used by the reset options step, the `reset_metrics` service and `async_remove_entry`.
+- If the recorder is not loaded it does nothing, so the integration still works without `recorder`.
 
 ### `__init__.py`
 
+- Registers the `pvpc_plug_cost.reset_metrics` service in `async_setup`. The service targets entities, devices, areas, floors or labels, resolves the matching config entries, resets each one and returns `{"reset": [...]}` when a response is requested.
 - Creates the manager, loads persisted state, starts sampling, and forwards the sensor platform.
-- Stops the manager on unload and removes its `Store` when the config entry is deleted.
+- Stops the manager on unload.
+- On removal, clears the long-term statistics of the entry entities and removes its `Store`.
 
 ## Commands
 
